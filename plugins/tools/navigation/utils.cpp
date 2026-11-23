@@ -61,7 +61,7 @@ cv::Point2d pixelToMap(const Environment & environment, double x, double y)
 cv::Mat renderSurroundings(
   const nav2_msgs::msg::Costmap & costmap, const Pose2D & origin,
   Environment & env, int pixels, const std::string & source,
-  const std::deque<TrailPoint> & trail)
+  const std::deque<TrailPoint> & trail, const std::vector<Waypoint> & waypoints)
 {
   env.map_rect = {left, top, pixels, pixels};
   env.image_size = {pixels + 2 * left, pixels + top + footer};
@@ -147,6 +147,27 @@ cv::Mat renderSurroundings(
     }
   }
 
+  const cv::Scalar waypoint_color(180, 30, 145), white(255, 255, 255);
+  for (const auto & waypoint : waypoints) {
+    const auto & pose = waypoint.pose;
+    const auto pixel = apply(map_to_pixel, pose.x, pose.y) - cv::Point2d(left, top);
+    if (pixel.x < 0 || pixel.x > pixels - 1 || pixel.y < 0 || pixel.y > pixels - 1) {continue;}
+    const cv::Point start{cvRound(pixel.x), cvRound(pixel.y)};
+    const int length = std::min(24, pixels / 8);
+    const cv::Point tip = start + cv::Point(
+      cvRound(length * std::cos(pose.yaw)), cvRound(-length * std::sin(pose.yaw)));
+    cv::arrowedLine(view, start, tip, white, 5, cv::LINE_AA, 0, 0.35);
+    cv::arrowedLine(view, start, tip, waypoint_color, 2, cv::LINE_AA, 0, 0.35);
+    cv::circle(view, start, 3, waypoint_color, -1, cv::LINE_AA);
+    const auto label = "W" + std::to_string(waypoint.number);
+    int baseline;
+    const auto size = cv::getTextSize(label, cv::FONT_HERSHEY_SIMPLEX, 0.42, 1, &baseline);
+    const cv::Point label_at{std::clamp(start.x + 5, 0, std::max(0, pixels - size.width - 2)),
+      std::clamp(start.y - 5, std::min(size.height + 1, pixels - 1), pixels - 1)};
+    cv::putText(view, label, label_at, cv::FONT_HERSHEY_SIMPLEX, 0.42, white, 3, cv::LINE_AA);
+    cv::putText(view, label, label_at, cv::FONT_HERSHEY_SIMPLEX, 0.42, waypoint_color, 1, cv::LINE_AA);
+  }
+
   cv::Mat image(env.image_size, CV_8UC3, cv::Scalar(255, 255, 255));
   view.copyTo(image(env.map_rect));
   const cv::Scalar ink(55, 60, 70), blue(215, 100, 20);
@@ -167,7 +188,6 @@ cv::Mat renderSurroundings(
   const int arrow_length = std::min(56, pixels / 8);
   const cv::Point front{cvRound(cx + arrow_length * std::cos(env.robot.yaw)),
     cvRound(cy - arrow_length * std::sin(env.robot.yaw))};
-  const cv::Scalar white(255, 255, 255);
   cv::arrowedLine(image, center, front, white, 8, cv::LINE_AA, 0, 0.32);
   cv::circle(image, center, 9, white, -1, cv::LINE_AA);
   cv::arrowedLine(image, center, front, blue, 4, cv::LINE_AA, 0, 0.32);
@@ -193,6 +213,10 @@ cv::Mat renderSurroundings(
   cv::putText(image, "Blue arrow: robot heading " +
     number(env.robot.yaw * 180 / CV_PI) + " deg", {left, top + pixels + 100},
     cv::FONT_HERSHEY_SIMPLEX, 0.4, blue, 1, cv::LINE_AA);
+  if (!waypoints.empty()) {
+    cv::putText(image, "W#: waypoint heading", {left + pixels / 2, top + pixels + 100},
+      cv::FONT_HERSHEY_SIMPLEX, 0.4, waypoint_color, 1, cv::LINE_AA);
+  }
   return image;
 }
 

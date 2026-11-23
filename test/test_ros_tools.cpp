@@ -917,17 +917,26 @@ TEST_F(RosToolsTest, ThroughPixelsUsesOneSnapshotAndReusesMultiGoalFeedbackAndCa
   EXPECT_EQ(payload(invoke(manager, "navigate_to_pixel_start_navigation",
       {{"environment_id", arguments.at("environment_id")}, {"pixel_x", 300},
         {"pixel_y", 300}, {"yaw", 0}})).at("code"), "ENVIRONMENT_NOT_FOUND");
+  const cv::Vec3b purple(180, 30, 145);
+  const auto full_route = trailImage(manager);
+  EXPECT_EQ(trailColorAt(full_route, x[0], y[0]), purple);
+  EXPECT_EQ(trailColorAt(full_route, x[1], y[1]), purple);
+
   const auto id = result.at("data").at("task_id");
   auto feedback_sample = std::make_shared<ThroughAction::Feedback>();
   feedback_sample->number_of_poses_remaining = 1;
   accepted->publish_feedback(feedback_sample);
   ASSERT_TRUE(eventually([&] {return throughFeedback(manager, id).at("data").contains("number_of_poses_remaining");}));
   EXPECT_EQ(throughFeedback(manager, id).at("data").at("number_of_poses_remaining"), 1);
+  const auto remaining_route = trailImage(manager);
+  EXPECT_NE(trailColorAt(remaining_route, x[0], y[0]), purple);
+  EXPECT_EQ(trailColorAt(remaining_route, x[1], y[1]), purple);
   const auto cancel = invoke(manager, "cancel_navigation", {{"task_id", id}});
   ASSERT_TRUE(eventually([&] {return accepted->is_canceling();}));
   accepted->canceled(std::make_shared<ThroughAction::Result>());
   EXPECT_EQ(payload(cancel).at("data").at("status"), "canceled");
   EXPECT_TRUE(eventually([&] {return throughFeedback(manager, id).value("code", "") == "TASK_NOT_FOUND";}));
+  EXPECT_NE(trailColorAt(trailImage(manager), x[1], y[1]), purple);
 }
 
 TEST_F(RosToolsTest, ThroughPixelsRejectsInvalidBatchAtomicallyAndEnforcesConfiguredLimit)

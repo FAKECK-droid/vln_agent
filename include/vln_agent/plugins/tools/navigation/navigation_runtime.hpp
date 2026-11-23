@@ -8,6 +8,9 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
+
+#include <geometry_msgs/msg/pose_stamped.hpp>
 
 #include <nav2_msgs/action/back_up.hpp>
 #include <nav2_msgs/action/drive_on_heading.hpp>
@@ -95,6 +98,8 @@ private:
     CancelGoal cancel;                      ///< 目标接受后可用的取消函数。
     std::string status{"running"};          ///< 物理任务状态，不是函数调用状态。
     bool responded{false};                 ///< 是否已经收到目标接受或拒绝回复。
+    std::vector<geometry_msgs::msg::PoseStamped> waypoints;  ///< 提交给当前导航任务的目标序列。
+    std::size_t first_remaining{0};         ///< 已完成的多点航段不再绘制。
     Json feedback = Json::object();         ///< 最近一次反馈的业务字段。
     Json pose;                             ///< 最近一次反馈的小车位姿，含坐标系及可用采样时间。
   };
@@ -112,6 +117,9 @@ private:
     const typename NavigationAction::Goal & goal,
     const typename rclcpp_action::Client<NavigationAction>::SharedPtr & client,
     const char * action, bool wait_for_result = false);
+  /** @brief 用目标提交时的 TF 将航点转换为地图位姿。 */
+  void transformWaypoints(
+    std::vector<geometry_msgs::msg::PoseStamped> & waypoints, double timeout_sec = 0.0) const;
   /** @brief 在平移和转向之间继续独占运动任务槽。 */
   ToolResult withRelativeMotion(const std::function<ToolResult()> & motion);
   /** @brief 通过 Nav2 行为沿底盘 x 轴平移。 */

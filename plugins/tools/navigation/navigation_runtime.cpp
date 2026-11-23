@@ -118,6 +118,18 @@ void NavigationRuntime::sampleTrail()
   while (trail_.size() > trail_max_points_) {trail_.pop_front();}
 }
 
+void NavigationRuntime::transformWaypoints(
+  std::vector<geometry_msgs::msg::PoseStamped> & waypoints, double timeout_sec) const
+{
+  if (waypoints.empty() || waypoints.front().header.frame_id == map_frame_) {return;}
+  const auto & header = waypoints.front().header;
+  const auto transform = tf_buffer_->lookupTransform(
+    map_frame_, header.frame_id,
+    rclcpp::Time(header.stamp, node_.get_clock()->get_clock_type()),
+    rclcpp::Duration::from_seconds(timeout_sec));
+  for (auto & waypoint : waypoints) {tf2::doTransform(waypoint, waypoint, transform);}
+}
+
 template<typename NavigationAction>
 ToolResult NavigationRuntime::sendActionGoal(
   const typename NavigationAction::Goal & goal,
@@ -131,14 +143,23 @@ ToolResult NavigationRuntime::sendActionGoal(
     return ToolResult::failure("NAVIGATION_UNAVAILABLE", "导航 Action 服务尚未就绪");
   }
 
-  std::shared_ptr<Task> task;
+  auto task = std::make_shared<Task>();
+  if constexpr (through_poses) {
+    task->waypoints = goal.poses;
+  } else if constexpr (!relative) {
+    task->waypoints.push_back(goal.pose);
+  }
+  try {
+    transformWaypoints(task->waypoints, 0.1);
+  } catch (const tf2::TransformException &) {
+    // TF 可能尚未跟上本次目标时间；取图时可用同一时间戳重试。
+  }
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_) {return ToolResult::failure("TOOL_MANAGER_CLOSED", "导航资源已经关闭");}
     if (!relative && relative_motion_running_) {
       return ToolResult::failure("NAVIGATION_BUSY", "正在执行相对移动或看向动作");
     }
-    task = std::make_shared<Task>();
     task->action = action;
     task->id = std::string(through_poses ? "nav_through_poses_" : "nav_") +
       std::to_string(++next_id_);
@@ -187,7 +208,12 @@ ToolResult NavigationRuntime::sendActionGoal(
                 rclcpp::Duration(feedback->estimated_time_remaining).seconds()},
               {"number_of_recoveries", feedback->number_of_recoveries}};
             if constexpr (through_poses) {
-              task->feedback["number_of_poses_remaining"] = feedback->number_of_poses_remaining;
+              const auto remaining = feedback->number_of_poses_remaining;
+              task->feedback["number_of_poses_remaining"] = remaining;
+              if (remaining >= 0 && static_cast<std::size_t>(remaining) <= task->waypoints.size()) {
+                task->first_remaining = std::max(
+                  task->first_remaining, task->waypoints.size() - static_cast<std::size_t>(remaining));
+              }
             }
             const auto & current = feedback->current_pose;
             if (!current.header.frame_id.empty()) {

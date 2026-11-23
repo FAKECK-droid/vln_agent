@@ -135,7 +135,14 @@ TEST(NavigationImages, WritesMapAlignedPreviewWithCostsLegendAndScale)
   timer.start();
   const std::deque<TrailPoint> trail{
     {{-7, 0}, true}, {{-4, 0}}, {{0, 0}}, {{0, -4}}, {{0, -7}}};
-  const auto image = renderSurroundings(map, {-12, -12, 0}, env, 512, "global", trail);
+  const std::vector<Waypoint> waypoints{{{3, 0, M_PI / 2}, 2}, {{3, 4, M_PI}, 3}};
+  const auto image = renderSurroundings(map, {-12, -12, 0}, env, 512, "global", trail, waypoints);
+  const auto x = cvRound(env.map_rect.x + 255.5 + (3 - env.robot.x) / env.meters_per_pixel);
+  const auto y = cvRound(env.map_rect.y + 255.5);
+  const cv::Vec3b purple(180, 30, 145);
+  EXPECT_EQ(image.at<cv::Vec3b>(y, x), purple);
+  EXPECT_EQ(image.at<cv::Vec3b>(y - 10, x), purple);
+  EXPECT_NE(image.at<cv::Vec3b>(y + 10, x), purple);
   std::vector<unsigned char> png;
   ASSERT_TRUE(cv::imencode(".png", image, png, {cv::IMWRITE_PNG_COMPRESSION, 1}));
   timer.stop();

@@ -2,6 +2,7 @@
 
 #include <deque>
 #include <string>
+#include <vector>
 #include <nav2_msgs/msg/costmap.hpp>
 #include <opencv2/core.hpp>
 
@@ -21,6 +22,13 @@ struct TrailPoint
 {
   cv::Point2d position;
   bool segment_start{false};
+};
+
+/** @brief 环境图上的航点及其在原导航任务中的一基序号。 */
+struct Waypoint
+{
+  Pose2D pose;
+  std::size_t number;
 };
 
 /** @brief 一张环境图的轻量几何快照；不持有地图数据或编码后的图片。 */
@@ -44,12 +52,13 @@ struct Environment
  * @param map_pixels 地图部分的像素边长，不包括图片边距。
  * @param source 标题中的 local/global 来源。
  * @param trail 地图坐标系下的实际行驶轨迹，先裁剪到地图框，再绘制车头。
+ * @param waypoints 当前任务未完成的地图航点，框内以带编号的箭头标示朝向。
  * @return 地图 +X 向右、+Y 向上的 BGR 图片；缩小时保守保留障碍和未知区域。
  */
 cv::Mat renderSurroundings(
   const nav2_msgs::msg::Costmap & costmap, const Pose2D & origin_in_map,
   Environment & environment, int map_pixels, const std::string & source,
-  const std::deque<TrailPoint> & trail = {});
+  const std::deque<TrailPoint> & trail = {}, const std::vector<Waypoint> & waypoints = {});
 
 /**
  * @brief 将对应快照完整 PNG 中的像素还原为导航坐标。

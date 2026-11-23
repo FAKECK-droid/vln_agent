@@ -50,13 +50,30 @@ ToolResult NavigationRuntime::get_surroundings(const Json & arguments)
     tf2::getYaw(robot.transform.rotation)};
   environment.range_m = arguments.at("range_m").get<double>();
   std::deque<navigation::TrailPoint> trail;
+  std::vector<geometry_msgs::msg::PoseStamped> active_waypoints;
+  std::size_t first_waypoint = 0;
   {
     std::lock_guard<std::mutex> lock(mutex_);
     environment.id = "env_" + std::to_string(++next_environment_id_);
     trail = trail_;
+    if (task_ && task_->responded && !terminal(task_->status)) {
+      first_waypoint = task_->first_remaining;
+      active_waypoints.assign(task_->waypoints.begin() + first_waypoint, task_->waypoints.end());
+    }
+  }
+  std::vector<navigation::Waypoint> waypoints;
+  try {
+    transformWaypoints(active_waypoints);
+    waypoints.reserve(active_waypoints.size());
+    for (const auto & waypoint : active_waypoints) {
+      const auto & p = waypoint.pose.position;
+      waypoints.push_back({{p.x, p.y, tf2::getYaw(waypoint.pose.orientation)}, ++first_waypoint});
+    }
+  } catch (const tf2::TransformException &) {
+    // 航点可缺省；机器人与代价地图已使用独立的地图变换。
   }
   const auto image = navigation::renderSurroundings(
-    costmap, origin_in_map, environment, image_size_, source, trail);
+    costmap, origin_in_map, environment, image_size_, source, trail, waypoints);
   std::vector<unsigned char> png;
   cv::imencode(".png", image, png, {cv::IMWRITE_PNG_COMPRESSION, 1});
   const auto image_url = "data:image/png;base64," + utils::encodeBase64(png);
