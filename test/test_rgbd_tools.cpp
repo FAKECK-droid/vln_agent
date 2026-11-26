@@ -570,6 +570,42 @@ TEST_F(RgbdToolsTest, SegmentsRealImageAndReusesImageFeaturesAcrossCalls)
     " cached_pair_mean_ms=" << warm_ms << std::endl;
 }
 
+TEST_F(RgbdToolsTest, SelectsYoloEAndKeepsDepthProjectContract)
+{
+  const auto engines = std::getenv("VLN_YOLOE_ENGINE_DIR");
+  const auto image = std::getenv("VLN_YOLOE_TEST_IMAGE");
+  if (!engines || !image) {GTEST_SKIP() << "Requires YOLOE engines and the bus.jpg fixture";}
+  const auto bgr = cv::imread(image);
+  ASSERT_FALSE(bgr.empty());
+  ASSERT_EQ(bgr.cols, 810);
+  ASSERT_EQ(bgr.rows, 1080);
+  width = bgr.cols;
+  height = bgr.rows;
+  createSource();
+  cv::imencode(".png", bgr, color);
+  color_format = "png";
+  auto rgbd_group = group(8, 0.3, 0.5);
+  rgbd_group["settings"]["segmentation"] = {
+    {"plugin", "segment_tools/YoloE"},
+    {"engine_directory", engines},
+    {"warmup_on_initialize", true}};
+  ToolManager manager(host);
+  manager.load(config.config(Json::array({rgbd_group})));
+  const auto id = payload(capture(manager)).at("data").at("pair_id");
+  auto target = instance(139, 300);
+  target["box"] = {{"x_min", 110}, {"y_min", 202}, {"x_max", 173}, {"y_max", 429}};
+  const auto targets = Json::array({target});
+  const auto result = project(manager, id, targets, "rgbd_test_map", true);
+  ASSERT_TRUE(result.at("ok")) << result;
+  ASSERT_EQ(result.at("data").at("success_count"), 1) << result;
+  const auto & row = result.at("data").at("instances").at(0);
+  EXPECT_GT(row.at("sample_count").get<int>(), 100);
+  EXPECT_NEAR(row.at("depth_m").get<double>(), 2, 1e-9);
+  EXPECT_GT(row.at("mask_score").get<double>(), 0.);
+  const auto cached = project(manager, id, targets, "rgbd_test_map", true);
+  EXPECT_EQ(cached.at("data").at("instances"), result.at("data").at("instances"));
+}
+
 /** @brief 复用 RGB-D 固件，仅增加接收单点/多点目标的假 Action。 */
 class ObjectNavigationTest : public RgbdToolsTest
 {

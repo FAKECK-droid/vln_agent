@@ -433,7 +433,7 @@ TF 查询失败、时间回退、相邻采样位置跳变超过 2 米，或采�
 
 - `box` 为可选框，填 null 表示纯点提示。框使用图片边界坐标，右/下边界可等于 width/height；点使用图片内的零基整数像素。
 - `label=1` 为前景，0 为背景。每个实例的提示相互独立。SAM 每实例最多 64 个 token：纯点包含一个 padding，最多 63 点；带框占两个 token，最多 62 点。
-- `use_segmentation=true` 时，MobileSAM 对各实例分别解码，输出原始彩色网格上的单掩码；累加掩码内所有有效原始深度的三维坐标并求均值。
+- `use_segmentation=true` 时，所选后端对各实例分别推理，输出原始彩色网格上的单掩码；累加掩码内所有有效原始深度的三维坐标并求均值。
 - `use_segmentation=false` 时，读取正点对应的原始深度并求三维均值，框和负点留给分割模式使用。无效深度跳过，同一实例至少有一个有效样本才能成功。
 
 结果的 `data` 包含 `pair_id/frame_id/use_segmentation/success_count/instances`。instances 与输入顺序对应，每项含 `index/ok`；成功项附 `sample_count/x/y/z/depth_m`，分割结果附 `mask_score`，失败项附 `code/message`。部分实例失败时保留其余结果；全部失败时顶层 ok=false，仍保留完整实例明细。x/y/z 是可见表面点的均值，depth_m 是这些样本的平均相机光轴 Z 深度；这些数值用于目标定位，停车位置由导航决策选择。
@@ -466,16 +466,17 @@ TF 查询失败、时间回退、相邻采样位置跳变超过 2 米，或采�
 
 ```yaml
 segmentation:
+  plugin: segment_tools/MobileSam
   warmup_on_initialize: true
-  engine_directory: /path/to/segment_tools/models/tensorrt/engines
+  engine_directory: /path/to/segment_tools/models/mobile_sam/tensorrt/engines
   encoder_precision: tf32
   decoder_precision: fp32
   cuda_graph: true
 ```
 
-warmup_on_initialize 在默认 agent.yaml 中开启。RGB-D 共享资源首次创建时，用临时 1024×1024 图像执行编码和常用的 2/3 token 提示解码；临时图不生成 pair_id，第一张真实图会重新编码。新提示长度仍可能重新捕获 CUDA Graph。自定义配置省略该开关或设为 false 时延迟到首次分割加载；缺少分割库的构建保留正点投影能力。预热失败作为初始化错误上报。
+`segmentation.plugin` 默认是 `segment_tools/MobileSam`。改为 `segment_tools/YoloE` 时，将 `engine_directory` 同时改为包含四个 YOLOE 引擎的目录。ROS 工具继续接收原有的框和点，并在原始图像网格上使用实例掩码做深度投影。YOLOE 从当前帧上的框或正点区域生成视觉提示，并用正负点筛选候选。MobileSAM 的 `mask_score` 表示模型预测的掩码质量，YOLOE 返回所选实例的检测置信度。
 
-编码器与解码器各自支持 fp16/tf32/fp32。库通过 CMake 的 `mobile_sam_trt` 包链接，默认搜索相邻 segment_tools 的 tensorrt_lib/install，也可指定 mobile_sam_trt_DIR。开发机缺少该库时可编译正点投影；分割请求返回 SEGMENTATION_UNAVAILABLE。`VLN_AGENT_WITH_MOBILE_SAM=OFF` 可显式关闭链接。真实分割测试在开发板通过 `VLN_SAM_ENGINE_DIR` 与 `VLN_SAM_TEST_IMAGE` 环境变量开启。
+默认配置会由所选插件在初始化时预热，首张真实图仍重新编码。同一个 RGB-D pair 的多个实例复用图像特征。省略 `warmup_on_initialize` 或设为 false 时，延迟到首次分割加载。构建时缺少 `segment_tools` 或设置 `VLN_AGENT_WITH_SEGMENT_TOOLS=OFF` 时，正点投影可用，分割请求返回 `SEGMENTATION_UNAVAILABLE`。MobileSAM 实机分割测试通过 `VLN_SAM_ENGINE_DIR` 和 `VLN_SAM_TEST_IMAGE` 启用。
 
 ## 5. SessionManager
 

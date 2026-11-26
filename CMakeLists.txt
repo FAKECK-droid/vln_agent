@@ -96,18 +96,15 @@ target_include_directories(vln_agent_tool_plugins PUBLIC ${OpenCV_INCLUDE_DIRS})
 ament_target_dependencies(vln_agent_tool_plugins
   rclcpp_action nav2_msgs geometry_msgs action_msgs rgbd_image_queue sensor_msgs
   tf2_ros tf2_geometry_msgs ament_index_cpp)
-option(VLN_AGENT_WITH_MOBILE_SAM "Use the MobileSAM TensorRT library when available" ON)
-if(VLN_AGENT_WITH_MOBILE_SAM)
-  find_package(mobile_sam_trt CONFIG QUIET HINTS
-    "${CMAKE_CURRENT_SOURCE_DIR}/../segment_tools/tensorrt_lib/install")
-  if(mobile_sam_trt_FOUND)
-    target_link_libraries(vln_agent_tool_plugins mobile_sam_trt::mobile_sam_trt)
-    target_compile_definitions(vln_agent_tool_plugins PRIVATE VLN_AGENT_HAS_MOBILE_SAM)
-    set_property(TARGET vln_agent_tool_plugins APPEND PROPERTY INSTALL_RPATH
-      "$<TARGET_FILE_DIR:mobile_sam_trt::mobile_sam_trt>")
-    message(STATUS "RGB-D segmentation: MobileSAM TensorRT")
+option(VLN_AGENT_WITH_SEGMENT_TOOLS "Enable the ROS 2 TensorRT segmentation plugins" ON)
+if(VLN_AGENT_WITH_SEGMENT_TOOLS)
+  find_package(segment_tools CONFIG QUIET)
+  if(segment_tools_FOUND AND segment_tools_INCLUDE_DIRS)
+    target_include_directories(vln_agent_tool_plugins PRIVATE ${segment_tools_INCLUDE_DIRS})
+    target_compile_definitions(vln_agent_tool_plugins PRIVATE VLN_AGENT_HAS_SEGMENT_TOOLS)
+    message(STATUS "RGB-D segmentation: segment_tools pluginlib backends")
   else()
-    message(STATUS "RGB-D segmentation: library unavailable; positive-point projection enabled")
+    message(STATUS "RGB-D segmentation: plugins unavailable; positive-point projection enabled")
   endif()
 endif()
 

@@ -7,6 +7,9 @@
 #include <opencv2/core.hpp>
 #include "vln_agent/utils/json.hpp"
 
+namespace pluginlib {template<class T> class ClassLoader;}
+namespace segment_tools {class TensorRtSegmenter;}
+
 namespace vln_agent::rgbd
 {
 /** @brief 返回彩色图网格上的前景或背景提示。 */
@@ -26,7 +29,7 @@ struct SegmentMask
 {
   std::vector<std::uint8_t> pixels; ///< 按行存储的 0/1 掩码。
   cv::Size size;                   ///< 原图尺寸。
-  float score{0};                  ///< SAM 预测的掩码质量。
+  float score{0};                  ///< 分割后端返回的掩码置信度。
 };
 /** @brief 串行复用一个 TensorRT 模型和最近一次图像特征。调用由 RgbdRuntime 加锁。 */
 class Segmenter
@@ -40,9 +43,10 @@ public:
   /** @brief 将返回图片上的提示还原到原图，再单独解码一个实例。 */
   SegmentMask predict(const InstancePrompt & prompt, cv::Size input_size);
 private:
-  struct Impl;
-  Json settings_;                ///< 引擎路径、精度与 CUDA Graph 设置。
-  std::unique_ptr<Impl> impl_;   ///< 初始化预热或首次调用时创建，释放时回收 CUDA 资源。
+  void loadModel();
+  Json settings_;
+  std::shared_ptr<pluginlib::ClassLoader<segment_tools::TensorRtSegmenter>> loader_;
+  std::shared_ptr<segment_tools::TensorRtSegmenter> model_;
   std::string image_id_;        ///< 仅标识当前驻留特征，不保存历史。
   cv::Size image_size_;         ///< 当前特征对应的原图尺寸。
 };

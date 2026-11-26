@@ -47,7 +47,7 @@
   {
     "type": "function",
     "name": "depth_project",
-    "description": "查询同一缓存 pair 的多个实例并返回目标坐标系中的可见表面三维均值（米）。use_segmentation=true 时用各实例独立的点和框调用 MobileSAM，对掩码内全部有效原始深度投影并求均值；false 时忽略框及负点，只对正点的有效深度求均值。所有提示使用对应取图工具返回图的实际尺寸，无需自行缩放。结果 data.instances 保持输入顺序，逐项返回 index/ok/sample_count/x/y/z/depth_m 或 code/message，分割时附 mask_score。部分实例失败保留其余结果，全失败则顶层 ok=false。坐标使用采样时固定系位姿；其他 target_frame 使用当前 TF。均值表示可见表面，不等同于物体体积中心或停车点。",
+    "description": "查询同一缓存 pair 的多个实例并返回目标坐标系中的可见表面三维均值（米）。use_segmentation=true 时用各实例独立的点和框调用当前配置的分割模型，对掩码内全部有效原始深度投影并求均值；false 时忽略框及负点，只对正点的有效深度求均值。所有提示使用对应取图工具返回图的实际尺寸，无需自行缩放。结果 data.instances 保持输入顺序，逐项返回 index/ok/sample_count/x/y/z/depth_m 或 code/message，分割时附 mask_score。部分实例失败保留其余结果，全失败则顶层 ok=false。坐标使用采样时固定系位姿；其他 target_frame 使用当前 TF。均值表示可见表面，不等同于物体体积中心或停车点。",
     "async": true,
     "strict": true,
     "parameters": {
