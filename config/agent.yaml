@@ -14,7 +14,7 @@ tool_manager:
         map_frame: map
         base_frame: base_link
         costmap_timeout_sec: 2.0
-        image_size: 512
+        image_size: 960
         max_environments: 8
         max_pixel_goals: 16  # 单次多点像素导航的最大点数，必须为正整数
         trail:
