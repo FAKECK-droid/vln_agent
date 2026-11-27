@@ -596,6 +596,7 @@ TEST_F(RgbdToolsTest, SelectsYoloEAndKeepsDepthProjectContract)
   manager.load(config.config(Json::array({rgbd_group})));
   const auto id = payload(capture(manager)).at("data").at("pair_id");
   auto target = instance(139, 300);
+  target["points"] = Json::array();
   target["box"] = {{"x_min", 110}, {"y_min", 202}, {"x_max", 173}, {"y_max", 429}};
   const auto targets = Json::array({target});
   const auto result = project(manager, id, targets, "rgbd_test_map", true);
@@ -605,8 +606,18 @@ TEST_F(RgbdToolsTest, SelectsYoloEAndKeepsDepthProjectContract)
   EXPECT_GT(row.at("sample_count").get<int>(), 100);
   EXPECT_NEAR(row.at("depth_m").get<double>(), 2, 1e-9);
   EXPECT_GT(row.at("mask_score").get<double>(), 0.);
-  const auto cached = project(manager, id, targets, "rgbd_test_map", true);
-  EXPECT_EQ(cached.at("data").at("instances"), result.at("data").at("instances"));
+  // The same point acts as background, but the box remains the full YOLOE prompt.
+  target["points"] = Json::array({{{"x", 139}, {"y", 300}, {"label", 0}}});
+  const auto with_negative = project(manager, id, Json::array({target}), "rgbd_test_map", true);
+  ASSERT_TRUE(with_negative.at("ok")) << with_negative;
+  EXPECT_EQ(with_negative.at("data").at("instances"), result.at("data").at("instances"));
+
+  const auto point_only = project(
+    manager, id, Json::array({instance(139, 300)}), "rgbd_test_map", true);
+  ASSERT_FALSE(point_only.at("ok")) << point_only;
+  const auto & failed = point_only.at("data").at("instances").at(0);
+  EXPECT_EQ(failed.at("code"), "INVALID_PROMPT");
+  EXPECT_EQ(failed.at("message"), "YOLOE segmentation requires a bounding box");
 }
 
 /** @brief 复用 RGB-D 固件，仅增加接收单点/多点目标的假 Action。 */

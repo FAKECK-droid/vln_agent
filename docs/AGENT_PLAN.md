@@ -474,7 +474,7 @@ segmentation:
   cuda_graph: true
 ```
 
-`segmentation.plugin` 默认是 `segment_tools/MobileSam`。改为 `segment_tools/YoloE` 时，将 `engine_directory` 同时改为包含四个 YOLOE 引擎的目录。ROS 工具继续接收原有的框和点，并在原始图像网格上使用实例掩码做深度投影。YOLOE 从当前帧上的框或正点区域生成视觉提示，并用正负点筛选候选。MobileSAM 的 `mask_score` 表示模型预测的掩码质量，YOLOE 返回所选实例的检测置信度。
+`segmentation.plugin` 默认是 `segment_tools/MobileSam`。改为 `segment_tools/YoloE` 时，将 `engine_directory` 同时改为包含四个 YOLOE 引擎的目录。ROS 工具继续接收原有的框和点，并在原始图像网格上使用实例掩码做深度投影。启用 YOLOE 分割时，每个实例需要提供框，后端从框内区域生成视觉提示。缺框返回 `INVALID_PROMPT`。MobileSAM 支持框和正负点。MobileSAM 的 `mask_score` 表示模型预测的掩码质量，YOLOE 返回所选实例的检测置信度。
 
 Agent 读取 `plugin` 和 `warmup_on_initialize`，其余配置交给选中的插件解析。MobileSAM 读取自己的精度选项，YOLOE 读取自己的置信度阈值。新插件的配置字段由插件定义。
 

@@ -272,7 +272,7 @@
                   "y_max"
                 ],
                 "additionalProperties": false,
-                "description": "实例提示框，按返回图片的边界坐标填写；无需框时填 null。"
+                "description": "实例提示框，按返回图片的边界坐标填写。启用 YOLOE 分割时必须提供框；其余情况按需填写，可填 null。"
               },
               "points": {
                 "type": "array",
@@ -306,7 +306,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "本实例独立的提示点。分割时纯点最多 63，带框最多 62；关闭分割时只读取 label=1 的点。"
+                "description": "MobileSAM 使用正负点，纯点最多 63 个，带框最多 62 个。YOLOE 分割使用框，points 填空数组。关闭分割时只读取 label=1 的点。"
               },
               "stand_off_m": {
                 "type": [
@@ -388,7 +388,7 @@
                   "y_max"
                 ],
                 "additionalProperties": false,
-                "description": "实例提示框，按返回图片的边界坐标填写；无需框时填 null。"
+                "description": "实例提示框，按返回图片的边界坐标填写。启用 YOLOE 分割时必须提供框；其余情况按需填写，可填 null。"
               },
               "points": {
                 "type": "array",
@@ -422,7 +422,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "本实例独立的提示点。分割时纯点最多 63，带框最多 62；关闭分割时只读取 label=1 的点。"
+                "description": "MobileSAM 使用正负点，纯点最多 63 个，带框最多 62 个。YOLOE 分割使用框，points 填空数组。关闭分割时只读取 label=1 的点。"
               },
               "stand_off_m": {
                 "type": [
