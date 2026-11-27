@@ -476,6 +476,8 @@ segmentation:
 
 `segmentation.plugin` 默认是 `segment_tools/MobileSam`。改为 `segment_tools/YoloE` 时，将 `engine_directory` 同时改为包含四个 YOLOE 引擎的目录。ROS 工具继续接收原有的框和点，并在原始图像网格上使用实例掩码做深度投影。YOLOE 从当前帧上的框或正点区域生成视觉提示，并用正负点筛选候选。MobileSAM 的 `mask_score` 表示模型预测的掩码质量，YOLOE 返回所选实例的检测置信度。
 
+Agent 读取 `plugin` 和 `warmup_on_initialize`，其余配置交给选中的插件解析。MobileSAM 读取自己的精度选项，YOLOE 读取自己的置信度阈值。新插件的配置字段由插件定义。
+
 默认配置会由所选插件在初始化时预热，首张真实图仍重新编码。同一个 RGB-D pair 的多个实例复用图像特征。省略 `warmup_on_initialize` 或设为 false 时，延迟到首次分割加载。构建时缺少 `segment_tools` 或设置 `VLN_AGENT_WITH_SEGMENT_TOOLS=OFF` 时，正点投影可用，分割请求返回 `SEGMENTATION_UNAVAILABLE`。MobileSAM 实机分割测试通过 `VLN_SAM_ENGINE_DIR` 和 `VLN_SAM_TEST_IMAGE` 启用。
 
 ## 5. SessionManager

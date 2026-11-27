@@ -16,13 +16,10 @@ void Segmenter::loadModel()
     "segment_tools", "segment_tools::TensorRtSegmenter");
   auto model = loader->createSharedInstance(
     settings_.value("plugin", std::string("segment_tools/MobileSam")));
-  segment_tools::SegmenterOptions options;
-  options.engine_directory = settings_.at("engine_directory").get<std::string>();
-  options.encoder_precision = settings_.value("encoder_precision", options.encoder_precision);
-  options.decoder_precision = settings_.value("decoder_precision", options.decoder_precision);
-  options.cuda_graph = settings_.value("cuda_graph", options.cuda_graph);
-  options.min_score = settings_.value("min_score", options.min_score);
-  model->configure(options);
+  auto backend_settings = settings_;
+  backend_settings.erase("plugin");
+  backend_settings.erase("warmup_on_initialize");
+  model->configure(backend_settings);
   loader_ = std::move(loader);
   model_ = std::move(model);
 #else

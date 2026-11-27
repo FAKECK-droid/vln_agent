@@ -588,6 +588,9 @@ TEST_F(RgbdToolsTest, SelectsYoloEAndKeepsDepthProjectContract)
   rgbd_group["settings"]["segmentation"] = {
     {"plugin", "segment_tools/YoloE"},
     {"engine_directory", engines},
+    {"min_score", 0.05},
+    // An unrelated key must reach the plugin without string conversion by the Agent.
+    {"encoder_precision", false},
     {"warmup_on_initialize", true}};
   ToolManager manager(host);
   manager.load(config.config(Json::array({rgbd_group})));
