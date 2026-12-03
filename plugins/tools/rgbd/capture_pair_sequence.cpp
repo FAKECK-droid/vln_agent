@@ -21,6 +21,7 @@ ToolResult RgbdRuntime::capture_pair_sequence(double image_scale, std::uint32_t 
   auto request = std::make_shared<GetImageBatch::Request>();
   request->stream_id = batch_stream_id_;
   request->after_seq = batch_after_seq_;
+  request->after_steady_ns = batch_after_steady_ns_;
   request->max_pairs = std::min<std::size_t>(limit, max_pairs_);
   const auto timeout = std::chrono::duration<double>(timeout_sec_);
   if (!batch_client_->wait_for_service(timeout)) {
@@ -40,7 +41,8 @@ ToolResult RgbdRuntime::capture_pair_sequence(double image_scale, std::uint32_t 
   auto result = ToolResult::success({
     {"latest_available", latest_available}, {"latest_is_new", latest_is_new},
     {"latest_index", nullptr}, {"history_enabled", response->history_enabled},
-    {"has_more", response->has_more}, {"missing_count", response->missing_count},
+    {"window_duration_sec", response->window_duration_sec},
+    {"missing_slots", std::move(response->missing_slots)}, {"missing_count", response->missing_count},
     {"cursor_reset", response->cursor_reset}});
   auto & data = result.payload.at("data");
   result.payload["images"] = Json::array();
@@ -86,11 +88,12 @@ ToolResult RgbdRuntime::capture_pair_sequence(double image_scale, std::uint32_t 
     if (closed_) {return ToolResult::failure("TOOL_MANAGER_CLOSED", "RGB-D 资源已经关闭");}
     for (auto & pair : cached) {pairs_.push_back(std::move(pair));}
     while (pairs_.size() > max_pairs_) {pairs_.pop_front();}
-    data["valid_pair_ids"] = validPairIdsLocked();
+    data["valid_pair_ids"] = validPairRangesLocked();
   }
   data["count"] = result.images.size();
   batch_stream_id_ = std::move(response->stream_id);
-  batch_after_seq_ = response->next_seq;
+  batch_after_seq_ = response->snapshot_seq;
+  batch_after_steady_ns_ = response->snapshot_steady_ns;
   batch_latest_id_ = latest_id;
   return result;
 }

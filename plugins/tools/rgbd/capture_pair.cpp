@@ -94,7 +94,8 @@ ToolResult RgbdRuntime::preparePair(
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (closed_) {return ToolResult::failure("TOOL_MANAGER_CLOSED", "RGB-D 资源已经关闭");}
-    pair->id = "pair_" + std::to_string(++next_id_);
+    pair->number = ++next_id_;
+    pair->id = "pair_" + std::to_string(pair->number);
   }
   return ToolResult::success(Json::object());
 }
@@ -111,7 +112,7 @@ ToolResult RgbdRuntime::capture_pair(const Json & arguments, double image_scale)
     if (closed_) {return ToolResult::failure("TOOL_MANAGER_CLOSED", "RGB-D 资源已经关闭");}
     pairs_.push_back(std::move(pair));
     while (pairs_.size() > max_pairs_) {pairs_.pop_front();}
-    result.payload["data"]["valid_pair_ids"] = validPairIdsLocked();
+    result.payload["data"]["valid_pair_ids"] = validPairRangesLocked();
   }
   return result;
 }

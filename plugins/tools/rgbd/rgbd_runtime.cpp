@@ -1,5 +1,6 @@
 #include "vln_agent/plugins/tools/rgbd/rgbd_runtime.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <future>
 #include <stdexcept>
@@ -39,7 +40,9 @@ RgbdRuntime::RgbdRuntime(rclcpp::Node & node, const Json & settings)
       std::lock_guard<std::mutex> lock(mutex_);
       info_ = std::move(info);
     }, options);
-  tf_buffer_ = std::make_unique<tf2_ros::Buffer>(node_.get_clock());
+  // 位姿缓存需覆盖相机历史窗口，序列中的旧帧才能按拍摄时刻投影。
+  tf_buffer_ = std::make_unique<tf2_ros::Buffer>(
+    node_.get_clock(), tf2::durationFromSec(settings.value("tf_cache_sec", 45.0)));
   // TF 由本资源的回调线程填充，工具执行线程可带时限等待历史变换。
   tf_buffer_->setUsingDedicatedThread(true);
   tf_listener_ = std::make_unique<tf2_ros::TransformListener>(
@@ -52,12 +55,32 @@ RgbdRuntime::~RgbdRuntime()
   shutdown();
 }
 
-Json RgbdRuntime::validPairIdsLocked() const
+Json RgbdRuntime::validPairRangesLocked() const
 {
-  auto ids = Json::array();
-  ids.get_ref<Json::array_t &>().reserve(pairs_.size());
-  for (const auto & pair : pairs_) {ids.push_back(pair->id);}
-  return ids;
+  // 并发捕获完成的顺序可能与 ID 分配顺序不同。只排序轻量指针。
+  std::vector<const Pair *> ordered;
+  ordered.reserve(pairs_.size());
+  for (const auto & pair : pairs_) {ordered.push_back(pair.get());}
+  const auto by_number = [](const Pair * left, const Pair * right) {
+      return left->number < right->number;
+    };
+  if (!std::is_sorted(ordered.begin(), ordered.end(), by_number)) {
+    std::sort(ordered.begin(), ordered.end(), by_number);
+  }
+  auto ranges = Json::array();
+  for (std::size_t first = 0; first < ordered.size();) {
+    auto last = first;
+    while (last + 1 < ordered.size() && ordered[last + 1]->number - ordered[last]->number == 1) {
+      ++last;
+    }
+    if (first == last) {
+      ranges.push_back(ordered[first]->id);
+    } else {
+      ranges.push_back(ordered[first]->id + "-" + ordered[last]->id);
+    }
+    first = last + 1;
+  }
+  return ranges;
 }
 
 Json RgbdRuntime::camera_state()

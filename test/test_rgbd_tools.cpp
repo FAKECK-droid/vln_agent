@@ -393,7 +393,15 @@ TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFr
       reply->stream_id = "test-camera";
       reply->history_enabled = true;
       reply->snapshot_seq = request->stream_id.empty() ? 1 : 3;
-      reply->next_seq = reply->snapshot_seq;
+      constexpr std::int64_t interval_ns = 15'000'000'000;
+      const auto start_ns = request->after_seq == 0 ? 0 :
+        (request->after_seq == 1 ? interval_ns : 2 * interval_ns);
+      EXPECT_EQ(request->after_steady_ns, start_ns);
+      reply->snapshot_steady_ns = start_ns + interval_ns;
+      if (!request->stream_id.empty()) {
+        reply->window_duration_sec = 15.0;
+        reply->missing_slots.push_back(1);
+      }
       const auto append = [&](std::uint64_t id) {
           auto & entry = reply->pairs.emplace_back();
           entry.pair_id = entry.history_seq = id;
@@ -439,9 +447,12 @@ TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFr
   EXPECT_EQ(result.at("data").at("latest_index"), 1);
   EXPECT_EQ(result.at("data").at("latest_is_new"), true);
   ASSERT_EQ(result.at("images").size(), 2u);
-  EXPECT_EQ(result.at("data").at("valid_pair_ids"), Json::array({
-      result.at("images").at(0).at("metadata").at("pair_id"),
-      result.at("images").at(1).at("metadata").at("pair_id")}));
+  EXPECT_EQ(result.at("data").at("window_duration_sec"), 15.0);
+  EXPECT_EQ(result.at("data").at("missing_slots"), Json::array({1}));
+  const auto pair_id = [&](std::size_t index) {
+      return result.at("images").at(index).at("metadata").at("pair_id").get<std::string>();
+    };
+  EXPECT_EQ(result.at("data").at("valid_pair_ids"), Json::array({pair_id(0) + "-" + pair_id(1)}));
   for (std::size_t i = 0; i < 2; ++i) {
     EXPECT_EQ(output.at(i + 1).at("type"), "input_image");
     const auto & metadata = result.at("images").at(i).at("metadata");
@@ -522,7 +533,8 @@ TEST_F(RgbdToolsTest, EvictsOldPairsAndSupportsConcurrentPointProjection)
   const auto middle = payload(capture(manager)).at("data").at("pair_id");
   const auto current = payload(capture(manager)).at("data");
   const auto & id = current.at("pair_id");
-  EXPECT_EQ(current.at("valid_pair_ids"), Json::array({middle, id}));
+  EXPECT_EQ(current.at("valid_pair_ids"),
+    Json::array({middle.get<std::string>() + "-" + id.get<std::string>()}));
   EXPECT_EQ(query(manager, old).at("code"), "IMAGE_PAIR_NOT_FOUND");
   const Json args{{"pair_id", id}, {"target_frame", "rgbd_test_map"},
     {"use_segmentation", false}, {"instances", Json::array({instance(5, 4), instance(7, 5)})}};
@@ -1021,6 +1033,9 @@ TEST_F(ObjectNavigationTest, SurroundProjectionRejectsPaddingAndCrossViewPrompts
   capture(manager);
   const auto observed = payload(invoke(manager, "lookaround", Json::object()));
   ASSERT_TRUE(observed.at("ok")) << observed;
+  capture(manager);
+  const auto ranges = payload(capture(manager)).at("data").at("valid_pair_ids");
+  EXPECT_EQ(ranges, Json::array({"pair_1", "pair_10-pair_11"}));
   const auto id = observed.at("data").at("lookaround_id");
   const auto & rect = observed.at("data").at("views").at(0).at("image_rect");
   const int x = rect.at("x"), y = rect.at("y");

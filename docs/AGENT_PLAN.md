@@ -404,9 +404,9 @@ TF 查询失败、时间回退、相邻采样位置跳变超过 2 米，或采�
 
 彩色图按 `capture_pair.settings.image_scale` 缩放，缺省 1.0；输出宽高取整数，缩小使用面积重采样，放大使用线性插值。1.0 保留原压缩字节。点和框均使用返回图片实际的 `width/height`，左上角为原点，x 向右、y 向下；原始网格尺寸见 `original_width/original_height`。
 
-`capture_pair_sequence` 无参数，首次返回最新对并建立历史游标，随后批量读取未读历史并始终附上最新对。每次返回一条 `function_call_output`，第一个内容项是标准业务 JSON 文本，后续是按配对顺序排列的原生彩色图，和顶层 `images[]` 一一对应。`data.latest_index` 是最新图在 `images` 中的零基下标，`latest_is_new` 表示最新对是否变化。`has_more` 为 true 时可再次调用继续读取，`missing_count` 表示已从源队列淘汰或清空的未读历史数。
+`capture_pair_sequence` 无参数。首次返回最新对并建立时间窗口起点，随后由图像队列在两次取图之间均匀选帧，并保留最新图。每次返回一条 `function_call_output`，首项是业务 JSON 文本，后续是按时间排列的原生彩色图，与顶层 `images[]` 一一对应。`data.latest_index` 指向最新图，`latest_is_new` 表示该图是否变化。`window_duration_sec` 是窗口长度，`missing_slots` 是没有图对的时间槽下标，`missing_count` 是源队列已淘汰或清空的历史图对数。
 
-图像的 `metadata.pair_id` 用于深度投影，按该图标注的宽高给出像素提示。没有采样位姿或标定的帧仍返回彩色图，并标记 `projectable: false`。默认配置将序列彩色图缩放到 0.5，每批最多 5 对（包括最新对），并受 RGB-D 缓存的 `max_pairs` 限制。序列帧以压缩形式共享普通取图 FIFO，首次 SAM 查询时再解码原始彩色。批量服务名缺省为组内 `service_name` 加 `_batch`，可在组 settings 中用 `batch_service_name` 覆盖。
+图像的 `metadata.pair_id` 用于深度投影，按该图标注的宽高给出像素提示。没有采样位姿或标定的帧仍返回彩色图，并标记 `projectable: false`。默认配置将序列彩色图缩放到 0.5，每批最多 5 对（包括最新对），并受 RGB-D 缓存的 `max_pairs` 限制。序列帧以压缩形式共享普通取图 FIFO，首次 SAM 查询时再解码原始彩色。批量服务名缺省为组内 `service_name` 加 `_batch`，可在组 settings 中用 `batch_service_name` 覆盖。`rgbd.settings.tf_cache_sec` 缺省为 45 秒，用于按采样时间查询历史位姿。两个取图工具的 `data.valid_pair_ids` 均为普通图对缓存的区间列表，例如 `["pair_1-pair_100", "pair_104"]`。区间两端都包含，单个 ID 单独列出。
 
 `depth_project` 在一次请求中处理同一 pair 的多个检测实例：
 

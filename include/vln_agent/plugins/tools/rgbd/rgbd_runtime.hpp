@@ -40,7 +40,7 @@ public:
    * @param image_scale 返回彩色图的缩放因子，1.0 保持原尺寸。
    */
   ToolResult capture_pair(const Json & arguments, double image_scale);
-  /** @brief 批量读取未读历史和同一快照中的最新对，保留可查询的深度。 */
+  /** @brief 按两次取图的时间窗口选取图对并返回最新图，保留可查询的深度。 */
   ToolResult capture_pair_sequence(double image_scale, std::uint32_t limit);
   /** @brief 计算相机从当前朝向对准已缓存像素射线的水平转角，不读取深度图。 */
   ToolResult imageTurn(const Json & arguments, double & radians);
@@ -68,6 +68,7 @@ private:
   struct Pair
   {
     std::string id;                         ///< 本资源内的图像对 ID，与服务端 pair_id 分开。
+    std::uint64_t number{0};                 ///< ID 的数值部分，用于合并有效区间。
     GetImage::Response::ConstSharedPtr images;  ///< 同一响应中的彩色、深度压缩图及采样信息。
     sensor_msgs::msg::CameraInfo::ConstSharedPtr info;  ///< 捕获时使用的彩色相机标定。
     geometry_msgs::msg::TransformStamped fixed_from_camera;  ///< 深度采样时光学系到固定系的变换。
@@ -90,17 +91,18 @@ private:
     GetImage::Response::ConstSharedPtr response, std::shared_ptr<Pair> & pair, double tf_wait_sec);
   /** @brief 生成仅供显示的深度无效区遮罩，并追加预览及元数据。 */
   void appendCaptureImage(ToolResult & result, Pair & pair, double image_scale, const char * detail);
-  /** @brief 持有 mutex_ 时读取普通深度缓存中的有效 ID。 */
-  Json validPairIdsLocked() const;
+  /** @brief 持有 mutex_ 时合并普通深度缓存中的有效 ID 区间。 */
+  Json validPairRangesLocked() const;
   ToolResult projectDepth(const std::shared_ptr<Pair> & pair, const Json & arguments);
 
   rclcpp::Node & node_;                     ///< 生命周期由宿主节点管理。
   std::unique_ptr<ToolCallbacks> callbacks_;  ///< 同组插件共用的独占回调组与线程。
   rclcpp::Client<GetImage>::SharedPtr client_;  ///< 不通过 Session 或其他组件取图。
   rclcpp::Client<GetImageBatch>::SharedPtr batch_client_;
-  std::mutex batch_mutex_;                  ///< 同一游标的读取和推进串行化。
+  std::mutex batch_mutex_;                  ///< 同一取图窗口的读取和推进串行化。
   std::string batch_stream_id_;
   std::uint64_t batch_after_seq_{0};
+  std::int64_t batch_after_steady_ns_{0};
   std::uint64_t batch_latest_id_{0};
   rclcpp::Subscription<sensor_msgs::msg::CameraInfo>::SharedPtr info_subscription_;  ///< 仅保留最新标定。
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;  ///< 按采样时间查询相机位姿的有界 TF 缓存。
