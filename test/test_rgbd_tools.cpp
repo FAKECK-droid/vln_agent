@@ -29,10 +29,11 @@ namespace
 using GetImage = rgbd_image_queue::srv::GetImage;
 
 /** @brief 构造真实 ROS compressedDepth PNG 包，包含 12 字节 ConfigHeader。 */
-sensor_msgs::msg::CompressedImage compressedDepth(bool inverse = false, int width = 8, int height = 6)
+sensor_msgs::msg::CompressedImage compressedDepth(
+  bool inverse = false, int width = 8, int height = 6, cv::Point hole = {0, 0})
 {
   cv::Mat pixels(height, width, CV_16UC1, cv::Scalar(inverse ? 510 : 2000));
-  pixels.at<std::uint16_t>(0, 0) = 0;
+  pixels.at<std::uint16_t>(hole) = 0;
   std::vector<unsigned char> png;
   cv::imencode(".png", pixels, png);
   sensor_msgs::msg::CompressedImage image;
@@ -76,6 +77,20 @@ TEST(RgbdMathTest, MapsReturnedPixelCentersUsingActualRoundedDimensions)
   EXPECT_EQ(rgbd::toDepthPixel(0, 0, {1, 1}, {8, 6}), cv::Point(4, 3));
   EXPECT_THROW(rgbd::toDepthPixel(4, 1, {4, 3}, {8, 6}), std::out_of_range);
   EXPECT_THROW(rgbd::toDepthPixel(-1, 1, {4, 3}, {8, 6}), std::out_of_range);
+}
+
+TEST(RgbdMathTest, DepthOverlayMatchesPointSamplingOnRoundedPreview)
+{
+  auto depth = rgbd::decodeDepth(compressedDepth(true));
+  depth.pixels.at<std::uint16_t>(1, 1) = 9;   // 负深度。
+  depth.pixels.at<std::uint16_t>(4, 4) = 10;  // 逆深度分母为零。
+  const cv::Vec3b original(20, 80, 180), gray_blend(74, 104, 154);
+  cv::Mat preview(2, 3, CV_8UC3, cv::Scalar(20, 80, 180));
+  EXPECT_TRUE(rgbd::overlayInvalidDepth(depth, preview));
+  EXPECT_EQ(preview.at<cv::Vec3b>(0, 0), gray_blend);
+  EXPECT_EQ(preview.at<cv::Vec3b>(1, 1), gray_blend);
+  EXPECT_EQ(preview.at<cv::Vec3b>(0, 1), original);
+  EXPECT_EQ(preview.at<cv::Vec3b>(1, 2), original);
 }
 
 TEST(RgbdMathTest, RemovesRawImageDistortionBeforeBackProjection)
@@ -135,7 +150,8 @@ protected:
   void createSource(bool with_calibration = true)
   {
     depth = compressedDepth(false, width, height);
-    cv::imencode(".jpg", cv::Mat(height, width, CV_8UC3, cv::Scalar(20, 80, 180)), color);
+    cv::imencode(color_format == "png" ? ".png" : ".jpg",
+      cv::Mat(height, width, CV_8UC3, cv::Scalar(20, 80, 180)), color);
     server = source->create_service<GetImage>(service_name,
       [this](GetImage::Request::SharedPtr request, GetImage::Response::SharedPtr reply) {
         {
@@ -333,6 +349,7 @@ TEST(RgbdMathTest, MaskMeanProjectsVaryingDepthBeforeAveraging)
 
 TEST_F(RgbdToolsTest, CapturesModesAndReturnsScaledImageWithOnePublicPairId)
 {
+  color_format = "png";
   createSource();
   for (const double scale : {1.0, 0.5, 0.4, 1.5}) {
     ToolManager manager(host);
@@ -346,8 +363,14 @@ TEST_F(RgbdToolsTest, CapturesModesAndReturnsScaledImageWithOnePublicPairId)
       EXPECT_EQ(result.at("images").at(0).at("time_stamp"), "1970-01-01T00:00:04.000Z");
       const auto url = handle.result.get().at("output").at(1).at("image_url").get<std::string>();
       const auto decoded = cv::imdecode(utils::decodeBase64(url.substr(url.find(',') + 1)), cv::IMREAD_COLOR);
+      ASSERT_FALSE(decoded.empty());
       EXPECT_EQ(decoded.cols, meta.at("width")); EXPECT_EQ(decoded.rows, meta.at("height"));
       EXPECT_EQ(meta.at("original_width"), 8); EXPECT_EQ(meta.at("original_height"), 6);
+      EXPECT_EQ(meta.at("depth_mask_applied"), true);
+      // 缩小后的首个像素采到 (1, 1)，不受原深度 (0, 0) 空洞影响。
+      const cv::Vec3b expected = scale >= 1.0 ? cv::Vec3b(74, 104, 154) : cv::Vec3b(20, 80, 180);
+      EXPECT_EQ(decoded.at<cv::Vec3b>(0, 0), expected);
+      EXPECT_EQ(decoded.at<cv::Vec3b>(decoded.rows - 1, decoded.cols - 1), cv::Vec3b(20, 80, 180));
       EXPECT_TRUE(query(manager, result.at("data").at("pair_id"), 1, 1).at("ok"));
     }
   }
@@ -362,9 +385,11 @@ TEST_F(RgbdToolsTest, CapturesModesAndReturnsScaledImageWithOnePublicPairId)
 TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFrame)
 {
   using Batch = rgbd_image_queue::srv::GetImageBatch;
+  color_format = "png";
   createSource();
+  const auto batch_depth = compressedDepth(false, width, height, {1, 1});
   auto batch = source->create_service<Batch>(service_name + "_batch",
-    [this](const Batch::Request::SharedPtr request, Batch::Response::SharedPtr reply) {
+    [this, batch_depth](const Batch::Request::SharedPtr request, Batch::Response::SharedPtr reply) {
       reply->stream_id = "test-camera";
       reply->history_enabled = true;
       reply->snapshot_seq = request->stream_id.empty() ? 1 : 3;
@@ -375,7 +400,9 @@ TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFr
           entry.color.header = depth.header;
           entry.color.format = color_format;
           entry.color.data = color;
-          entry.depth = depth;
+          entry.depth = batch_depth;
+          // 深度损坏的帧仍应返回彩色图，元数据明确标记未遮罩。
+          if (id == 1) {entry.depth.data.resize(12);}
         };
       if (request->stream_id.empty()) {
         append(1);
@@ -397,7 +424,9 @@ TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFr
   const auto first = payload(invoke_sequence());
   ASSERT_TRUE(first.at("ok")) << first;
   EXPECT_EQ(first.at("data").at("latest_index"), 0);
-  EXPECT_EQ(first.at("images").at(0).at("metadata").at("source_pair_id"), 1);
+  const auto & first_metadata = first.at("images").at(0).at("metadata");
+  EXPECT_EQ(first_metadata.at("source_pair_id"), 1);
+  EXPECT_EQ(first_metadata.at("depth_mask_applied"), false);
 
   const auto handle = invoke_sequence();
   const auto result = payload(handle);
@@ -421,6 +450,11 @@ TEST_F(RgbdToolsTest, SequenceReturnsNativeImagesAndKeepsDepthForEveryReturnedFr
     EXPECT_EQ(metadata.at("height"), 3);
     EXPECT_EQ(metadata.at("projectable"), true);
     ASSERT_TRUE(metadata.contains("pair_id"));
+    EXPECT_EQ(metadata.at("depth_mask_applied"), true);
+    const auto url = output.at(i + 1).at("image_url").get<std::string>();
+    const auto decoded = cv::imdecode(utils::decodeBase64(url.substr(url.find(',') + 1)), cv::IMREAD_COLOR);
+    ASSERT_FALSE(decoded.empty());
+    EXPECT_EQ(decoded.at<cv::Vec3b>(0, 0), cv::Vec3b(74, 104, 154));
     const auto projected = query(manager, metadata.at("pair_id").get<std::string>(), 2, 1);
     EXPECT_EQ(projected.at("ok"), true) << projected;
   }

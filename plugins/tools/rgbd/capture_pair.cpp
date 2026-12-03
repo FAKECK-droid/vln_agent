@@ -125,18 +125,41 @@ void RgbdRuntime::appendCaptureImage(
   const auto width = pair.color.cols;
   const auto height = pair.color.rows;
   const bool png = color.format.find("png") != std::string::npos;
-  std::vector<unsigned char> scaled_color;
-  const auto * color_bytes = &color.data;
-  if (image_scale != 1.0) {
+  cv::Mat preview;
+  const bool resize = image_scale != 1.0;
+  if (resize) {
     pair.image_size = {std::max(1, int(std::lround(width * image_scale))),
       std::max(1, int(std::lround(height * image_scale)))};
-    cv::Mat resized;
-    cv::resize(pair.color, resized, pair.image_size, 0, 0,
+    cv::resize(pair.color, preview, pair.image_size, 0, 0,
       image_scale < 1.0 ? cv::INTER_AREA : cv::INTER_LINEAR);
-    cv::imencode(png ? ".png" : ".jpg", resized, scaled_color);
-    color_bytes = &scaled_color;
+  }
+
+  bool depth_mask_applied = false;
+  bool masked_pixels = false;
+  if (depth.header.frame_id == color.header.frame_id) {
+    try {
+      // 临时解码用于预览，不让批量取图提前占用整个历史缓存的解码内存。
+      const auto depth_image = rgbd::decodeDepth(depth);
+      if (depth_image.pixels.size() == pair.color.size()) {
+        if (preview.empty()) {preview = pair.color.clone();}
+        masked_pixels = rgbd::overlayInvalidDepth(depth_image, preview);
+        depth_mask_applied = true;
+      }
+    } catch (const std::invalid_argument &) {
+      // 深度无法解码时仍可返回彩色预览，由元数据标明未应用遮罩。
+    } catch (const cv::Exception &) {
+      // OpenCV 的解码错误也按无可用遮罩处理。
+    }
+  }
+
+  std::vector<unsigned char> encoded_preview;
+  const auto * color_bytes = &color.data;
+  if (resize || masked_pixels) {
+    cv::imencode(png ? ".png" : ".jpg", preview, encoded_preview);
+    color_bytes = &encoded_preview;
   }
   Json metadata{{"frame_id", color.header.frame_id},
+    {"depth_mask_applied", depth_mask_applied},
     {"width", pair.image_size.width}, {"height", pair.image_size.height},
     {"original_width", width}, {"original_height", height},
     {"source_pair_id", response->pair_id}, {"pixel_origin", "top_left"},

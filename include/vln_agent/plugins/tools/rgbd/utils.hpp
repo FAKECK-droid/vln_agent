@@ -31,6 +31,8 @@ double depthAt(const DepthImage & image, int u, int v);
  * @return 用于深度采样和 CameraInfo 反投影的原始像素，等距时选右/下像素。
  */
 cv::Point toDepthPixel(int u, int v, cv::Size image_size, cv::Size depth_size);
+/** @brief 在预览 BGR 图上将无有效深度的像素与灰色各半混合，返回是否有像素被遮罩。 */
+bool overlayInvalidDepth(const DepthImage & depth, cv::Mat & preview);
 
 /** @brief 判断两次标定是否共享同一像素投影几何。 */
 bool sameCalibration(const sensor_msgs::msg::CameraInfo & a,

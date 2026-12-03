@@ -49,20 +49,14 @@ double depthAt(const DepthImage & image, int u, int v)
   return depth;
 }
 
-cv::Point toDepthPixel(int u, int v, cv::Size image_size, cv::Size depth_size)
-{
-  if (u < 0 || v < 0 || u >= image_size.width || v >= image_size.height) {
-    throw std::out_of_range("像素坐标超出返回彩色图范围");
-  }
-  // resize 的像素中心为 (u + 0.5) * 原宽 / 新宽 - 0.5；最近像素取整后如下。
-  const double scale_x = depth_size.width / static_cast<double>(image_size.width);
-  const double scale_y = depth_size.height / static_cast<double>(image_size.height);
-  return {static_cast<int>(std::floor((u + 0.5) * scale_x)),
-    static_cast<int>(std::floor((v + 0.5) * scale_y))};
-}
-
 namespace
 {
+inline int depthPixelIndex(int pixel, double scale)
+{
+  // 按像素中心取最近原图像素；坐标非负，等距时选右/下。
+  return static_cast<int>((pixel + 0.5) * scale);
+}
+
 /** @brief 热路径使用零值表示无效深度，避免逐像素构造异常。 */
 inline double depthValue(const DepthImage & depth, std::uint16_t value)
 {
@@ -83,6 +77,41 @@ cv::Mat undistort(const sensor_msgs::msg::CameraInfo & info, const cv::Mat & pix
   }
   return rays;
 }
+}
+
+cv::Point toDepthPixel(int u, int v, cv::Size image_size, cv::Size depth_size)
+{
+  if (u < 0 || v < 0 || u >= image_size.width || v >= image_size.height) {
+    throw std::out_of_range("像素坐标超出返回彩色图范围");
+  }
+  const double scale_x = depth_size.width / static_cast<double>(image_size.width);
+  const double scale_y = depth_size.height / static_cast<double>(image_size.height);
+  return {depthPixelIndex(u, scale_x), depthPixelIndex(v, scale_y)};
+}
+
+bool overlayInvalidDepth(const DepthImage & depth, cv::Mat & preview)
+{
+  const double scale_x = depth.pixels.cols / static_cast<double>(preview.cols);
+  const double scale_y = depth.pixels.rows / static_cast<double>(preview.rows);
+  std::vector<int> columns(preview.cols);
+  for (int x = 0; x < preview.cols; ++x) {columns[x] = depthPixelIndex(x, scale_x);}
+
+  constexpr int gray = 128;
+  bool masked = false;
+  for (int y = 0; y < preview.rows; ++y) {
+    const auto * raw = depth.pixels.ptr<std::uint16_t>(depthPixelIndex(y, scale_y));
+    auto * row = preview.ptr<cv::Vec3b>(y);
+    for (int x = 0; x < preview.cols; ++x) {
+      const auto value = raw[columns[x]];
+      if (value != 0 && (!depth.inverse || depthValue(depth, value) > 0)) {continue;}
+      auto & pixel = row[x];
+      for (int channel = 0; channel < 3; ++channel) {
+        pixel[channel] = static_cast<unsigned char>((pixel[channel] + gray + 1) / 2);
+      }
+      masked = true;
+    }
+  }
+  return masked;
 }
 
 bool sameCalibration(const sensor_msgs::msg::CameraInfo & a,
