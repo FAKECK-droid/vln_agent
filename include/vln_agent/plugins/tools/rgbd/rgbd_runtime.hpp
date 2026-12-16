@@ -77,6 +77,9 @@ private:
     cv::Size image_size;                   ///< 模型收到的彩色图实际像素尺寸。
     std::once_flag decode_once;             ///< 同一对深度只解码一次，允许并发查询。
     rgbd::DepthImage depth;                 ///< 首次查询后才占用解码后的像素内存。
+
+    /** @brief 将无效深度标灰。传入空图时仅在需要混色时生成原尺寸预览。 */
+    bool applyPreviewMask(cv::Mat & preview) const;
   };
 
   struct Surround

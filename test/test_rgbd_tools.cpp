@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstring>
+#include <deque>
 #include <mutex>
 #include <cstdlib>
 #include <iostream>
@@ -157,6 +158,13 @@ protected:
         {
           std::lock_guard<std::mutex> lock(mutex);
           requests.emplace_back(request->operation, request->detail);
+          if (request->operation != GetImage::Request::STATUS) {
+            reply->depth = depth;
+            if (!queued_depths.empty()) {
+              reply->depth.data = std::move(queued_depths.front());
+              queued_depths.pop_front();
+            }
+          }
         }
         if (request->operation == GetImage::Request::STATUS) {
           std::this_thread::sleep_for(std::chrono::milliseconds(status_delay_ms.load()));
@@ -173,7 +181,6 @@ protected:
         reply->color.header = depth.header;
         reply->color.format = color_format;
         reply->color.data = color;
-        reply->depth = depth;
       });
     broadcaster = std::make_shared<tf2_ros::StaticTransformBroadcaster>(source);
     sendTransforms(10, 20);
@@ -252,6 +259,7 @@ protected:
   std::vector<unsigned char> color;
   std::string color_format{"jpeg"};
   std::mutex mutex;
+  std::deque<std::vector<unsigned char>> queued_depths;
   std::vector<std::pair<std::uint8_t, std::uint32_t>> requests;
   std::atomic_bool missing_pair{false}, status_failure{false};
   std::atomic_int status_delay_ms{0};
@@ -1023,6 +1031,63 @@ TEST_F(ObjectNavigationTest, LookaroundReturnsMosaicAndRetainsEightOriginalPairs
   ASSERT_TRUE(next.at("ok")) << next;
   EXPECT_NE(next.at("data").at("lookaround_id"), id);
   EXPECT_EQ(surroundProject(manager, id, targets).at("code"), "LOOKAROUND_NOT_FOUND");
+}
+
+TEST_F(ObjectNavigationTest, LookaroundMasksEachViewAtItsProjectedPixels)
+{
+  width = 160; height = 120;
+  color_format = "png";
+  createNavigation(); auto_finish = true;
+  ToolManager manager(host);
+  manager.load(config.config(Json::array({lookaroundGroup(), group()})));
+  capture(manager);
+  {
+    std::lock_guard<std::mutex> lock(mutex);
+    for (int i = 0; i < 8; ++i) {
+      // 左右交替的无效半幅、一帧损坏、一帧全有效，验证各视角独立处理。
+      cv::Mat pixels(height, width, CV_16UC1, cv::Scalar(2000));
+      if (i != 7) {pixels(cv::Rect(i % 2 * 80, 0, 80, height)).setTo(0);}
+      std::vector<unsigned char> png;
+      cv::imencode(".png", pixels, png);
+      auto & bytes = queued_depths.emplace_back(12, 0);
+      if (i != 3) {bytes.insert(bytes.end(), png.begin(), png.end());}
+    }
+  }
+  const auto handle = invoke(manager, "lookaround", Json::object());
+  const auto result = payload(handle);
+  ASSERT_TRUE(result.at("ok")) << result;
+  const auto & views = result.at("data").at("views");
+  ASSERT_EQ(views.size(), 8u);
+  const auto url = handle.result.get().at("output").at(1).at("image_url").get<std::string>();
+  const auto mosaic = cv::imdecode(utils::decodeBase64(url.substr(url.find(',') + 1)), cv::IMREAD_COLOR);
+  ASSERT_EQ(mosaic.size(), cv::Size(208, 208));
+  Json targets = Json::array();
+  std::vector<int> expected_views;
+  std::vector<int> expected_counts;
+  for (int i = 0; i < 8; ++i) {
+    const auto & view = views.at(i);
+    EXPECT_EQ(view.at("depth_mask_applied"), i != 3);
+    const auto & rect = view.at("image_rect");
+    for (int side = 0; side < 2; ++side) {
+      const int x = rect.at("x").get<int>() + 16 + side * 32;
+      const int y = rect.at("y").get<int>() + 24;
+      const bool shaded = i != 3 && i != 7 && side == i % 2;
+      const cv::Vec3b expected = shaded ? cv::Vec3b(74, 104, 154) : cv::Vec3b(20, 80, 180);
+      EXPECT_LE(cv::norm(mosaic.at<cv::Vec3b>(y, x), expected, cv::NORM_INF), 8);
+      if (i == 3) {continue;}
+      targets.push_back(instance(x, y));
+      expected_views.push_back(i);
+      expected_counts.push_back(shaded ? 0 : 1);
+    }
+  }
+  const auto projected = surroundProject(manager, result.at("data").at("lookaround_id"), targets);
+  ASSERT_TRUE(projected.at("ok")) << projected;
+  const auto & rows = projected.at("data").at("instances");
+  ASSERT_EQ(rows.size(), targets.size());
+  for (std::size_t i = 0; i < rows.size(); ++i) {
+    EXPECT_EQ(rows.at(i).at("view_index"), expected_views[i]);
+    EXPECT_EQ(rows.at(i).at("sample_count"), expected_counts[i]);
+  }
 }
 
 TEST_F(ObjectNavigationTest, SurroundProjectionRejectsPaddingAndCrossViewPromptsPerInstance)

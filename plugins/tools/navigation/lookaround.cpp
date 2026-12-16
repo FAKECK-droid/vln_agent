@@ -77,7 +77,8 @@ ToolResult RgbdRuntime::capture_surround(const std::function<ToolResult(int)> & 
     CV_8UC3, cv::Scalar(180, 180, 180));
   Json views = Json::array();
   for (int i = 0; i < 8; ++i) {
-    const auto & color = surround->pairs[i]->color;
+    const auto & pair = *surround->pairs[i];
+    const auto & color = pair.color;
     const auto cell = cells[i];
     const cv::Rect tile(cell.x * stride, cell.y * stride, tile_size, tile_size);
     mosaic(tile).setTo(cv::Scalar(12, 12, 12));
@@ -86,12 +87,15 @@ ToolResult RgbdRuntime::capture_surround(const std::function<ToolResult(int)> & 
       std::max(1, int(std::lround(color.rows * scale))));
     const cv::Rect rect(tile.x + (tile_size - size.width) / 2,
       tile.y + (tile_size - size.height) / 2, size.width, size.height);
-    cv::resize(color, mosaic(rect), size, 0, 0, cv::INTER_AREA);
+    // 与环视投影共用实际画面矩形，在拼图内原地混色，避开留黑和间隔。
+    cv::Mat preview = mosaic(rect);
+    cv::resize(color, preview, size, 0, 0, cv::INTER_AREA);
+    const bool depth_mask_applied = pair.applyPreviewMask(preview);
     surround->image_rects[i] = rect;
     cv::putText(mosaic, std::to_string(i + 1), {tile.x + 4, tile.y + std::max(12, tile_size / 12)},
       cv::FONT_HERSHEY_SIMPLEX, std::min(0.6, tile_size / 200.0), cv::Scalar(255, 255, 255), 1, cv::LINE_AA);
-    views.push_back({{"index", i}, {"image_rect", {{"x", rect.x}, {"y", rect.y},
-        {"width", rect.width}, {"height", rect.height}}}});
+    views.push_back({{"index", i}, {"depth_mask_applied", depth_mask_applied},
+      {"image_rect", {{"x", rect.x}, {"y", rect.y}, {"width", rect.width}, {"height", rect.height}}}});
   }
   const cv::Rect center(stride, stride, tile_size, tile_size);
   mosaic(center).setTo(cv::Scalar(32, 32, 32));

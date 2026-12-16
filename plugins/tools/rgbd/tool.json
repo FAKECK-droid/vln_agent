@@ -163,7 +163,7 @@
   {
     "type": "function",
     "name": "depth_project_surround",
-    "description": "在 lookaround 返回的完整拼图上指定实例提示，工具自动还原各视角原图坐标，再复用深度投影到 target_frame。多个实例可来自不同视角，同一实例的框和点须位于同一实际图像区域。返回顺序与输入一致，支持逐实例失败。",
+    "description": "在 lookaround 返回的完整拼图上指定实例提示，选正点时避开半透明灰色遮罩及 depth_mask_applied 为 false 的视角。工具自动还原各视角原图坐标，再复用深度投影到 target_frame。多个实例可来自不同视角，同一实例的框和点须位于同一实际图像区域。返回顺序与输入一致，支持逐实例失败。",
     "async": true,
     "strict": true,
     "parameters": {
