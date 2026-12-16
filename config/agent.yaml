@@ -113,6 +113,7 @@ session_manager:
   transport_plugin: vln_agent/ResponsesWsTransport
   forward_tool_async: true
   reasoning_effort: low
+  service_tier: default  # default 标准，fast 快速，auto 跟随项目设置
   max_output_tokens: 8192
   parallel_tool_calls: true
   prompt_cache_key: "scout-mini-vln"

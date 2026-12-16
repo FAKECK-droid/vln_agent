@@ -506,6 +506,8 @@ Agent 读取 `plugin` 和 `warmup_on_initialize`，其余配置交给选中的�
 
 `reasoning_effort` 原样写入 `reasoning.effort`，省略时使用模型服务的默认值。本地模式的摘要请求共用此设置。`parallel_tool_calls`、`prompt_cache_key`、`include` 和本地模式的 `store` 按服务能力选填。例如，支持加密推理回放的服务可在本地模式下配置 `store: false` 和 `include: [reasoning.encrypted_content]`。
 
+可选的 `service_tier` 会原样写入对话和摘要请求的顶层。OpenAI 的 `default` 使用标准速度，`fast` 请求快速处理，`auto` 跟随项目设置。省略时由服务端选择档位。[OpenAI Fast mode](https://developers.openai.com/api/docs/guides/fast-mode)
+
 `forward_tool_async` 决定工具结果何时提交。
 
 - `true` 保留工具定义的 `async` 字段。服务支持异步调用时，工具结果可随之后的请求回传。

@@ -82,8 +82,8 @@ SessionConfig readConfig(const std::string & path)
   if (const auto parallel = yaml["parallel_tool_calls"]) {
     config.fields["parallel_tool_calls"] = parallel.as<bool>();
   }
-  if (const auto cache_key = yaml["prompt_cache_key"]) {
-    config.fields["prompt_cache_key"] = cache_key.as<std::string>();
+  for (const auto * key : {"service_tier", "prompt_cache_key"}) {
+    if (const auto value = yaml[key]) {config.fields[key] = value.as<std::string>();}
   }
   if (const auto include = yaml["include"]) {
     config.fields["include"] = include.as<std::vector<std::string>>();
@@ -163,8 +163,9 @@ struct SessionManager::Impl
           {"model", config.fields.at("model")},
           {"max_output_tokens", config.summary_tokens},
           {"input", session::summaryInput(local_context, range)}};
-        if (const auto effort = config.fields.find("reasoning"); effort != config.fields.end()) {
-          summary["reasoning"] = *effort;
+        for (const auto * key : {"reasoning", "service_tier"}) {
+          const auto field = config.fields.find(key);
+          if (field != config.fields.end()) {summary[key] = *field;}
         }
         if (config.fields.contains("store")) {summary["store"] = false;}
         summary_range = range;

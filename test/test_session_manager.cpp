@@ -65,6 +65,7 @@ TEST(SessionManager, BuildsNativeRequestsWithoutImplicitInitialization)
   EXPECT_EQ(request.at("prompt_cache_key"), "fixture");
   EXPECT_EQ(request.at("tools")[0].at("async"), true);
   EXPECT_FALSE(request.contains("reasoning"));
+  EXPECT_FALSE(request.contains("service_tier"));
   EXPECT_EQ(request.at("context_management").at(0).at("compact_threshold"), 8000);
   EXPECT_EQ(request.at("input"),
     Json::array({message("系统规则", "system"), message("用户"), message("小车状态"), tool_output}));
@@ -86,7 +87,7 @@ TEST(SessionManager, BuffersNextInputsAndToolsUntilCompleteResultIsTaken)
       peer.send(Json{{"type", "response.completed"}, {"response", completed(id)}});
     });
   FixtureFiles files;
-  SessionManager session(files.sessionConfig(server.url()));
+  SessionManager session(files.sessionConfig(server.url(), {{"service_tier", "fast"}}));
   session.setTools(Json::array({{{"name", "old"}}}));
   session.addInputs(message("first"));
   session.request();
@@ -132,6 +133,8 @@ TEST(SessionManager, BuffersNextInputsAndToolsUntilCompleteResultIsTaken)
   EXPECT_EQ(take(session).at("id"), "r2");
   const auto requests = server.requests();
   ASSERT_EQ(requests.size(), 2u);
+  EXPECT_EQ(requests[0].at("service_tier"), "fast");
+  EXPECT_EQ(requests[1].at("service_tier"), "fast");
   EXPECT_EQ(requests[0].at("tools").at(0).at("name"), "old");
   EXPECT_EQ(requests[1].at("tools").at(0).at("name"), "new");
   EXPECT_EQ(requests[1].at("previous_response_id"), "r1");
@@ -452,7 +455,8 @@ TEST(SessionManager, HttpStreamsAndReplaysNativeMultimodalToolResults)
   FixtureFiles files;
   SessionManager session(files.sessionConfig(server.url(),
     {{"transport_plugin", "vln_agent/ResponsesHttpTransport"}, {"model", "vision-model"},
-      {"reasoning_effort", "high"}, {"stream_output", true}, {"context", {{"mode", "local"}}}}));
+      {"service_tier", "default"}, {"reasoning_effort", "high"}, {"stream_output", true},
+      {"context", {{"mode", "local"}}}}));
   const auto depth_parameters = Json::parse(R"({
     "type": "object",
     "properties": {
@@ -496,6 +500,7 @@ TEST(SessionManager, HttpStreamsAndReplaysNativeMultimodalToolResults)
   for (const auto & req : requests) {
     EXPECT_EQ(req.at("stream"), true);
     EXPECT_EQ(req.at("model"), "vision-model");
+    EXPECT_EQ(req.at("service_tier"), "default");
     EXPECT_EQ(req.at("reasoning").at("effort"), "high");
     for (const auto * field : {"type", "previous_response_id", "context_management", "store",
         "prompt_cache_key", "include", "parallel_tool_calls"})
@@ -690,7 +695,7 @@ TEST(SessionManager, CompactionCommitsOnlySuccessfulCloudSummaryAndPreservesTool
     });
   FixtureFiles files;
   SessionManager session(files.sessionConfig(server.url(),
-    {{"max_output_tokens", 128}, {"reasoning_effort", "high"},
+    {{"max_output_tokens", 128}, {"reasoning_effort", "high"}, {"service_tier", "fast"},
       {"context", {{"mode", "local"}, {"budget_tokens", 2400}, {"compact_ratio", 0.6},
         {"keep_recent_items", 2}, {"summary_max_output_tokens", 128}}}}));
   session.addInputs(Json::array({original, old}));
@@ -724,6 +729,7 @@ TEST(SessionManager, CompactionCommitsOnlySuccessfulCloudSummaryAndPreservesTool
   ASSERT_EQ(requests.size(), 5u);
   for (int i : {2, 3}) {
     EXPECT_EQ(requests[i].at("reasoning").at("effort"), "high");
+    EXPECT_EQ(requests[i].at("service_tier"), "fast");
     EXPECT_FALSE(requests[i].contains("store"));
     EXPECT_FALSE(requests[i].contains("tools"));
     EXPECT_FALSE(requests[i].contains("previous_response_id"));
